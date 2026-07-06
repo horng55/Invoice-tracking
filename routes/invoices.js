@@ -126,7 +126,7 @@ router.get("/export-all", async (req, res) => {
 
     // ===== ITEMS SHEET =====
     const itemsSheet = workbook.addWorksheet("Items");
-    const itemsResult = await db.query(
+    const items = db.prepare(
       `
         SELECT 
           ii.invoice_id,
@@ -142,9 +142,8 @@ router.get("/export-all", async (req, res) => {
         FROM invoice_items ii
         LEFT JOIN invoices i ON ii.invoice_id = i.id
         ORDER BY ii.invoice_id DESC, ii.id
-      `,
-    );
-    const items = itemsResult.rows || [];
+      `
+    ).all();
 
     itemsSheet.columns = [
       { header: "Invoice #", key: "invoice_number", width: 20 },
@@ -184,14 +183,13 @@ router.get("/export-all", async (req, res) => {
     // ===== PRODUCTS SHEET =====
     const productsSheet = workbook.addWorksheet("Products");
 
-    const productsResult = await db.query(
+    const products = db.prepare(
       `
     SELECT *
     FROM products
     ORDER BY sku ASC
-  `,
-    );
-    const products = productsResult.rows || [];
+  `
+    ).all();
 
     // ✅ HEADERS (MATCH DB)
     productsSheet.columns = [

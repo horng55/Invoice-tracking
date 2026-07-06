@@ -25,6 +25,11 @@ npm-debug.log
 *.bak
 backup.sql
 
+# Local SQLite databases
+data/*.db
+data/*.db-shm
+data/*.db-wal
+
 # Temporary files
 temp/
 tmp/

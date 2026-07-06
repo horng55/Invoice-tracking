@@ -9,39 +9,24 @@ const productRoutes = require('./routes/products');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Middleware
-// Parse JSON request bodies
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
-
-// Serve static files from public folder
 app.use(express.static(path.join(__dirname, 'public')));
 
-// API Routes
-// All invoice operations go through /api/invoices
 app.use('/api/invoices', invoiceRoutes);
-// All product operations go through /api/products
 app.use('/api/products', productRoutes);
 
-// Home route - serve index.html
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// Invoices list page
 app.get('/invoices', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'invoices.html'));
 });
 
-// Invoice detail page
 app.get('/invoice/:id', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'invoice-detail.html'));
 });
-
-// Report page
-// app.get('/report.html', (req, res) => {
-//   res.sendFile(path.join(__dirname, 'public', 'report.html'));
-// });
 
 app.get('/report', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'report.html'));
@@ -50,15 +35,14 @@ app.get('/report', (req, res) => {
 app.get('/backup', (req, res) => {
   res.status(501).json({
     success: false,
-    message: 'File backup is not available with PostgreSQL. Use pg_dump instead.'
+    message: 'Stop the application and copy data/invoice.db to create a backup.'
   });
 });
-// Product page
+
 app.get('/products', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'products.html'));
 });
 
-// Error handling middleware
 app.use((err, req, res, next) => {
   console.error('Server error:', err);
   res.status(500).json({
@@ -68,7 +52,6 @@ app.use((err, req, res, next) => {
   });
 });
 
-// 404 handler
 app.use((req, res) => {
   res.status(404).json({
     success: false,
@@ -76,84 +59,98 @@ app.use((req, res) => {
   });
 });
 
-// Initialize PostgreSQL database and start server
-async function start() {
-  try {
-    await testConnection();
+function ensureColumn(tableName, columnName, definition) {
+  const columns = db.prepare(`PRAGMA table_info(\`${tableName}\`)`).all();
+  if (!columns.some((column) => column.name === columnName)) {
+    db.exec(`ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${definition}`);
+  }
+}
 
-    await db.query(`CREATE TABLE IF NOT EXISTS products (
-      id BIGSERIAL PRIMARY KEY,
+function initializeSchema() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS products (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
       sku TEXT NOT NULL UNIQUE,
       product_name TEXT NOT NULL,
       description TEXT,
-      bag_price NUMERIC(12, 2) DEFAULT 0,
-      streamer_price NUMERIC(12, 2) DEFAULT 0,
-      box_price NUMERIC(12, 2) DEFAULT 0,
-      ctn_price NUMERIC(12, 2) DEFAULT 0,
+      bag_price NUMERIC DEFAULT 0,
+      streamer_price NUMERIC DEFAULT 0,
+      box_price NUMERIC DEFAULT 0,
+      ctn_price NUMERIC DEFAULT 0,
       middle_unit TEXT NOT NULL CHECK (middle_unit IN ('BOX', 'LINER')),
-      created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-    )`);
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
 
-    await db.query(`CREATE TABLE IF NOT EXISTS invoices (
-      id BIGSERIAL PRIMARY KEY,
+    CREATE TABLE IF NOT EXISTS invoices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
       invoice_number TEXT UNIQUE NOT NULL,
       customer_name TEXT NOT NULL,
-      total_amount NUMERIC(12, 2) NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-    )`);
+      total_amount NUMERIC NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
 
-    await db.query(`CREATE TABLE IF NOT EXISTS invoice_items (
-      id BIGSERIAL PRIMARY KEY,
-      invoice_id BIGINT NOT NULL,
-      product_id BIGINT,
+    CREATE TABLE IF NOT EXISTS invoice_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      invoice_id INTEGER NOT NULL,
+      product_id INTEGER,
       sku TEXT,
       description TEXT,
       item_name TEXT NOT NULL,
       quantity INTEGER NOT NULL,
       unit_type TEXT CHECK (unit_type IN ('BAG', 'STREAMER', 'BOX', 'LINER', 'CTN', 'FOC')),
       original_unit TEXT,
-      price NUMERIC(12, 2) NOT NULL,
-      subtotal NUMERIC(12, 2) NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+      price NUMERIC NOT NULL,
+      subtotal NUMERIC NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
       FOREIGN KEY (product_id) REFERENCES products(id)
-    )`);
+    );
+  `);
 
-    // Add columns if table was created in an older version
-    const columnsToAdd = [
-      { col: 'product_id', type: 'BIGINT' },
-      { col: 'sku', type: 'TEXT' },
-      { col: 'description', type: 'TEXT' },
-      { col: 'unit_type', type: 'TEXT' },
-      { col: 'original_unit', type: 'TEXT' }
-    ];
+  const columnsToAdd = [
+    { name: 'product_id', definition: 'INTEGER REFERENCES products(id)' },
+    { name: 'sku', definition: 'TEXT' },
+    { name: 'description', definition: 'TEXT' },
+    {
+      name: 'unit_type',
+      definition: "TEXT CHECK (unit_type IN ('BAG', 'STREAMER', 'BOX', 'LINER', 'CTN', 'FOC'))"
+    },
+    { name: 'original_unit', definition: 'TEXT' }
+  ];
 
-    for (const col of columnsToAdd) {
-      await db.query(`ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS ${col.col} ${col.type}`);
-    }
+  for (const column of columnsToAdd) {
+    ensureColumn('invoice_items', column.name, column.definition);
+  }
 
-    await db.query(`CREATE INDEX IF NOT EXISTS idx_sku ON products(sku)`);
-    await db.query(`CREATE INDEX IF NOT EXISTS idx_product_name ON products(product_name)`);
-    await db.query(`CREATE INDEX IF NOT EXISTS idx_invoice_number ON invoices(invoice_number)`);
-    await db.query(`CREATE INDEX IF NOT EXISTS idx_customer_name ON invoices(customer_name)`);
-    await db.query(`CREATE INDEX IF NOT EXISTS idx_invoice_date ON invoices(created_at DESC)`);
-    await db.query(`CREATE INDEX IF NOT EXISTS idx_invoice_id ON invoice_items(invoice_id)`);
-    await db.query(`CREATE INDEX IF NOT EXISTS idx_product_id ON invoice_items(product_id)`);
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_sku ON products(sku);
+    CREATE INDEX IF NOT EXISTS idx_product_name ON products(product_name);
+    CREATE INDEX IF NOT EXISTS idx_invoice_number ON invoices(invoice_number);
+    CREATE INDEX IF NOT EXISTS idx_customer_name ON invoices(customer_name);
+    CREATE INDEX IF NOT EXISTS idx_invoice_date ON invoices(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_invoice_id ON invoice_items(invoice_id);
+    CREATE INDEX IF NOT EXISTS idx_product_id ON invoice_items(product_id);
+  `);
+}
+
+function start() {
+  try {
+    testConnection();
+    initializeSchema();
 
     const server = app.listen(PORT, () => {
-      console.log(`\n✓ Server running at http://localhost:${PORT}`);
-      console.log('✓ Open http://localhost:3000 in your browser');
-      console.log('✓ Press Ctrl+C to stop the server\n');
+      console.log(`Server running at http://localhost:${PORT}`);
+      console.log('Press Ctrl+C to stop the server');
     });
 
     server.on('error', (err) => {
       if (err && err.code === 'EADDRINUSE') {
-        console.error(`✗ Port ${PORT} is already in use.`);
-        console.error(`Close the other app using port ${PORT} or set PORT in .env to another value.`);
+        console.error(`Port ${PORT} is already in use.`);
+        console.error(`Close the other app using port ${PORT} or set PORT in .env.`);
       } else {
-        console.error('✗ Server failed to bind port:', err);
+        console.error('Server failed to bind port:', err);
       }
       process.exit(1);
     });
@@ -164,4 +161,3 @@ async function start() {
 }
 
 start();
-
