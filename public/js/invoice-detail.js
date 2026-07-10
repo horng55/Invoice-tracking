@@ -49,7 +49,12 @@ const invoiceDetail = {
   },
 
   // Helper function to format dates in Cambodia timezone (ICT - UTC+7)
-  formatCambodiaDate(date) {
+  formatCambodiaDate(dateString) {
+    if (!dateString) return '';
+    const utcString = typeof dateString === 'string' && !dateString.includes('T') && !dateString.endsWith('Z')
+      ? dateString.replace(' ', 'T') + 'Z'
+      : dateString;
+    const date = new Date(utcString);
     const options = {
       year: 'numeric',
       month: 'numeric',
@@ -60,14 +65,13 @@ const invoiceDetail = {
       hour12: true,
       timeZone: 'Asia/Phnom_Penh'
     };
-    return new Date(date).toLocaleString('en-US', options);
+    return date.toLocaleString('en-US', options);
   },
 
   // Display invoice in receipt format
   displayInvoice() {
     const invoice = this.invoice;
-    const date = new Date(invoice.created_at);
-    const dateStr = this.formatCambodiaDate(date);
+    const dateStr = this.formatCambodiaDate(invoice.created_at);
 
     let itemsHTML = '';
     invoice.items.forEach(item => {

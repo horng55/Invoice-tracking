@@ -3,7 +3,13 @@ const { db } = require('../config/db');
 
 class Invoice {
   static generateInvoiceNumber() {
-    const todayDate = new Date().toISOString().slice(0, 10);
+    const formatter = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Phnom_Penh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+    const todayDate = formatter.format(new Date());
     const todayCompact = todayDate.replace(/-/g, '');
 
     const row = db.prepare(
@@ -12,7 +18,7 @@ class Invoice {
           0
         ) AS last_sequence
        FROM invoices
-       WHERE DATE(created_at) = DATE(?)
+       WHERE DATE(created_at, '+7 hours') = DATE(?)
          AND invoice_number LIKE ?`
     ).get(todayDate, `INV-${todayCompact}-%`);
 

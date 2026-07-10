@@ -7,7 +7,12 @@ const { db } = require("../config/db");
 
 // Helper function to format date in Cambodia timezone
 function formatCambodiaDateTime(dateString) {
-  const date = new Date(dateString);
+  if (!dateString) return "";
+  // Convert SQLite space separator to T and append Z to mark it as UTC
+  const utcString = dateString.includes("T") || dateString.endsWith("Z")
+    ? dateString
+    : dateString.replace(" ", "T") + "Z";
+  const date = new Date(utcString);
   const formatter = new Intl.DateTimeFormat("en-US", {
     year: "numeric",
     month: "2-digit",

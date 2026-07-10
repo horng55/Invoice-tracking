@@ -62,7 +62,7 @@ const report = {
   // Display recent invoices
   displayRecentInvoices() {
     const container = document.getElementById('recentInvoicesContainer');
-    
+
     if (this.data.invoices.length === 0) {
       container.innerHTML = '<div class="no-data">No invoices found</div>';
       return;
@@ -86,7 +86,11 @@ const report = {
     `;
 
     recent.forEach(invoice => {
-      const date = new Date(invoice.created_at);
+      const dateString = invoice.created_at;
+      const utcString = typeof dateString === 'string' && !dateString.includes('T') && !dateString.endsWith('Z')
+        ? dateString.replace(' ', 'T') + 'Z'
+        : dateString;
+      const date = new Date(utcString);
       const dateStr = date.toLocaleString('en-US', {
         year: 'numeric',
         month: '2-digit',
@@ -126,7 +130,7 @@ const report = {
   // Display FOC items
   displayFOCItems() {
     const container = document.getElementById('focItemsContainer');
-    
+
     // Filter FOC items
     const focItems = this.data.items.filter(item => item.unit_type === 'FOC');
 
@@ -175,7 +179,7 @@ async function exportAllData() {
   try {
     // This calls the existing export endpoint
     const response = await fetch('/api/invoices/export-all');
-    
+
     if (!response.ok) {
       alert('Error exporting data');
       return;
@@ -188,7 +192,7 @@ async function exportAllData() {
     a.download = `Invoice_Export_${new Date().toISOString().slice(0, 10)}.xlsx`;
     document.body.appendChild(a);
     a.click();
-    
+
     window.URL.revokeObjectURL(url);
     document.body.removeChild(a);
   } catch (error) {
